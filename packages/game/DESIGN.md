@@ -89,6 +89,18 @@ The enemy AI system handles autonomous enemy behavior during combat:
 ### Dungeon Themes
 *TODO: Document dungeon generation parameters*
 
+### Demo Levels and Stairs
+**Status: Implemented**
+
+The demo has two static levels linked by walkable `>` and `<` stair tiles.
+Entering a stair moves the player to the corresponding stair on the other
+floor, consumes one turn, and does not immediately trigger the arrival stair.
+An enemy or NPC occupying a stair is handled before the stair is used. Each
+floor retains its enemies, NPCs, and environments when revisited; player stats,
+equipment, and inventory persist across floors. The second floor contains a
+target dummy. Procedural dungeon descent and difficulty scaling remain planned
+separately.
+
 ### Combat Rules
 **Status: Implemented**
 

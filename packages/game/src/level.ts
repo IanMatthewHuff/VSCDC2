@@ -18,6 +18,8 @@ import {
 export enum TileType {
   Floor = "floor",
   Wall = "wall",
+  StairsUp = "stairsUp",
+  StairsDown = "stairsDown",
 }
 
 /**
@@ -27,6 +29,8 @@ export interface Tile {
   type: TileType;
   /** ASCII character to display */
   displayChar: string;
+  /** Destination used when the player enters this stair tile */
+  destination?: { level: number; x: number; y: number };
 }
 
 /**
@@ -56,6 +60,10 @@ function createTile(type: TileType): Tile {
       return { type: TileType.Wall, displayChar: "#" };
     case TileType.Floor:
       return { type: TileType.Floor, displayChar: "." };
+    case TileType.StairsUp:
+      return { type: TileType.StairsUp, displayChar: "<" };
+    case TileType.StairsDown:
+      return { type: TileType.StairsDown, displayChar: ">" };
   }
 }
 
@@ -106,11 +114,11 @@ export function getTileAt(level: Level, x: number, y: number): Tile | undefined 
 }
 
 /**
- * Checks if a position is walkable (floor tile and in bounds)
+ * Checks if a position is walkable (non-wall tile and in bounds)
  */
 export function isWalkable(level: Level, x: number, y: number): boolean {
   const tile = getTileAt(level, x, y);
-  return tile !== undefined && tile.type === TileType.Floor;
+  return tile !== undefined && tile.type !== TileType.Wall;
 }
 
 /** Default config for generated dungeons */

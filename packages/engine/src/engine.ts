@@ -4,7 +4,7 @@
 
 import { Store } from "@reduxjs/toolkit";
 import { createGameStore, CreateStoreOptions } from "./store";
-import { GameState, Enemy, NPC, Position, Environment, EquipmentItem, ConsumableItem, PlayerEquipment } from "./types";
+import { GameState, EntityState, EnvironmentState, Enemy, NPC, Position, Environment, EquipmentItem, ConsumableItem, PlayerEquipment } from "./types";
 import { 
   movePlayer, 
   movePlayerBy, 
@@ -28,7 +28,7 @@ import {
   getXpForNextLevel,
   StatType,
 } from "./playerSlice";
-import { incrementTurn } from "./gameSlice";
+import { changeLevel, incrementTurn } from "./gameSlice";
 import {
   addEntity,
   damageEntity,
@@ -129,6 +129,16 @@ export class GameEngine {
   public movePlayerBy(dx: number, dy: number): void {
     this.store.dispatch(movePlayerBy({ dx, dy }));
     this.store.dispatch(incrementTurn());
+  }
+
+  /**
+   * Enter a level in one turn, replacing its local entities and environments.
+   * @param position Player arrival position
+   * @param entities Destination enemies and NPCs
+   * @param environments Destination environmental effects
+   */
+  public changeLevel(position: Position, entities: EntityState, environments: EnvironmentState): void {
+    this.store.dispatch(changeLevel({ position, entities, environments }));
   }
 
   /**

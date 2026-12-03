@@ -21,6 +21,7 @@ import {
   AnyGameEvent,
 } from "./events";
 import { selectEnvironmentAt } from "./environmentSlice";
+import { changeLevel } from "./gameSlice";
 
 /**
  * Event handler callback type
@@ -261,11 +262,9 @@ export function createEventMiddleware(
       emitEvent(eventHandlers, levelUpEvent);
     }
 
-    // Check for destroyed entities (entities that were removed)
+    // Level changes unload entities without destroying them.
     for (const [entityId, entity] of Object.entries(prevEntities)) {
-      if (!nextState.entities.entities[entityId]) {
-        // Entity was removed, check if it was destroyed (HP <= 0)
-        // We emit this when entity is removed
+      if (!changeLevel.match(action) && !nextState.entities.entities[entityId]) {
         const destroyedEvent: EntityDestroyedEvent = {
           type: GameEventType.ENTITY_DESTROYED,
           timestamp: Date.now(),

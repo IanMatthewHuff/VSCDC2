@@ -286,6 +286,13 @@ See `packages/engine/DESIGN.md` for implementation details.
 - Each tile has: terrain type, entity references, item stack
 - Fog of war as separate visibility layer
 
+### Demo Level Transitions
+The demo has two linked levels. Walking onto `>` or `<` changes levels in one
+turn; the player and their progression persist, while each floor retains its
+own enemies, NPCs, and environments. The game package owns the maps and stair
+destinations, and the engine atomically swaps floor-local state for rendering.
+Procedurally generated multi-floor progression remains separate future work.
+
 ### 5.6 Save/Load Strategy
 - Serialize full game state to JSON
 - Store in VS Code's `globalState` or workspace storage
@@ -326,8 +333,8 @@ See `packages/engine/DESIGN.md` for implementation details.
 ### Resolved
 
 **1. Scope of initial game — DECIDED: Minimal Proof-of-Concept**
-We're starting with a **single-level demo** to validate the engine and VS Code integration:
-- One static level (no procedural generation yet)
+We started with a **single-level demo** to validate the engine and VS Code integration:
+- One static level initially (now two linked demo levels)
 - Player character with basic movement and combat
 - A couple of enemies to fight
 - One NPC with dialog to demonstrate conversation system

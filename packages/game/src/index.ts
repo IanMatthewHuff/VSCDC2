@@ -16,8 +16,10 @@ import {
   GameEventType,
   EntityDestroyedEvent,
   SeededRandom,
+  EntityState,
+  EnvironmentState,
 } from "@vscdc/engine";
-import { createTestLevel, createGeneratedLevel, isWalkable, Level } from "./level";
+import { createTestLevel, createGeneratedLevel, getTileAt, isWalkable, Level, TileType } from "./level";
 import { initializeNPCDialogs, createSage, resetNPCIdCounter } from "./npcs";
 import { getDialogHandler } from "./dialog";
 import { initializeEnvironmentEffects, createLavaEnvironment, getEnvironmentEffect } from "./environments";
@@ -216,7 +218,17 @@ export interface CreateDungeonCrawlOptions {
  * Builds a GameSession from an engine and level.
  * Shared by both createGame() and createDungeonCrawl().
  */
-function buildGameSession(engine: GameEngine, level: Level): GameSession {
+function buildGameSession(
+  engine: GameEngine,
+  initialLevel: Level,
+  levels: Level[] = [initialLevel],
+  floorStates: { entities: EntityState; environments: EnvironmentState }[] = [
+    { entities: { entities: {}, npcs: {} }, environments: { environments: {} } },
+  ]
+): GameSession {
+  let level = initialLevel;
+  let levelIndex = 0;
+
   function movePlayer(dx: number, dy: number): ActionResult {
     const pos = engine.getPlayerPosition();
     const newX = pos.x + dx;
@@ -255,6 +267,16 @@ function buildGameSession(engine: GameEngine, level: Level): GameSession {
 
     // No enemy or NPC, try to move
     if (isWalkable(level, newX, newY)) {
+      const destination = getTileAt(level, newX, newY)?.destination;
+      if (destination && (dx !== 0 || dy !== 0)) {
+        const state = engine.getState();
+        floorStates[levelIndex] = { entities: state.entities, environments: state.environments };
+        levelIndex = destination.level;
+        level = levels[levelIndex];
+        const next = floorStates[levelIndex];
+        engine.changeLevel({ x: destination.x, y: destination.y }, next.entities, next.environments);
+        return { success: true, actionType: "move" };
+      }
       engine.movePlayerBy(dx, dy);
 
       const environment = engine.getEnvironmentAt(targetPosition);
@@ -335,7 +357,7 @@ function buildGameSession(engine: GameEngine, level: Level): GameSession {
 
   return {
     engine,
-    level,
+    get level() { return level; },
     movePlayer,
     getPlayerStats,
     getEntities,
@@ -369,6 +391,14 @@ export function createGame(options: CreateGameOptions = {}): GameSession {
   // Create engine with dev tools disabled for production
   const engine = new GameEngine({ enableDevTools: false });
   const level = createTestLevel();
+  const secondLevel = createTestLevel();
+  secondLevel.name = "Test Level 2";
+  level.tiles[4][5] = {
+    type: TileType.StairsDown, displayChar: ">", destination: { level: 1, x: 1, y: 1 },
+  };
+  secondLevel.tiles[1][1] = {
+    type: TileType.StairsUp, displayChar: "<", destination: { level: 0, x: 5, y: 4 },
+  };
 
   // Set player to starting position
   engine.movePlayerTo(level.playerStart.x, level.playerStart.y);
@@ -423,7 +453,14 @@ export function createGame(options: CreateGameOptions = {}): GameSession {
   // Goblin gives 20 XP, player needs 100 XP to level up, so start with 80 XP
   engine.grantExperience(80, "Starting experience");
 
-  return buildGameSession(engine, level);
+  const secondFloorDummy = createTargetDummy({ x: 4, y: 3 });
+  return buildGameSession(engine, level, [level, secondLevel], [
+    { entities: { entities: {}, npcs: {} }, environments: { environments: {} } },
+    {
+      entities: { entities: { [secondFloorDummy.id]: secondFloorDummy }, npcs: {} },
+      environments: { environments: {} },
+    },
+  ]);
 }
 
 /**

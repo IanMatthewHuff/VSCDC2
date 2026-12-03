@@ -2,9 +2,9 @@
  * Store factory - creates and configures the Redux store
  */
 
-import { configureStore, Store } from "@reduxjs/toolkit";
+import { combineReducers, configureStore, Store } from "@reduxjs/toolkit";
 import playerReducer from "./playerSlice";
-import gameReducer from "./gameSlice";
+import gameReducer, { changeLevel } from "./gameSlice";
 import entityReducer from "./entitySlice";
 import environmentReducer from "./environmentSlice";
 import { GameState } from "./types";
@@ -20,6 +20,26 @@ export interface CreateStoreOptions {
    * Should be false in production builds
    */
   enableDevTools?: boolean;
+}
+
+const combinedReducer = combineReducers({
+  player: playerReducer,
+  game: gameReducer,
+  entities: entityReducer,
+  environments: environmentReducer,
+});
+
+function gameReducerWithLevels(state: GameState | undefined, action: Parameters<typeof combinedReducer>[1]): GameState {
+  if (state && changeLevel.match(action)) {
+    return {
+      ...state,
+      player: { ...state.player, position: { ...action.payload.position } },
+      game: { ...state.game, turnCount: state.game.turnCount + 1 },
+      entities: action.payload.entities,
+      environments: action.payload.environments,
+    };
+  }
+  return combinedReducer(state, action);
 }
 
 /**
@@ -42,12 +62,7 @@ export function createGameStore(
   });
 
   const store = configureStore({
-    reducer: {
-      player: playerReducer,
-      game: gameReducer,
-      entities: entityReducer,
-      environments: environmentReducer,
-    },
+    reducer: gameReducerWithLevels,
     middleware: (getDefaultMiddleware) =>
       getDefaultMiddleware().concat(createEventMiddleware(eventHandlers)),
     devTools: enableDevTools,
