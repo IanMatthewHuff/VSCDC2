@@ -13,7 +13,7 @@ This document tracks **planned and candidate features** for the VS Code Roguelik
 
 ## In Progress
 
-_None currently._
+- **Demo stairs and linked levels** ([issue #77](https://github.com/IanMatthewHuff/VSCDC2/issues/77)) — Bidirectional stairs connect two static demo floors and preserve floor-local state.
 
 ---
 
@@ -22,7 +22,7 @@ _None currently._
 Features below are scoped as **small, self-contained additions** that respect the three-package boundary (engine / game / extension). Each entry lists pros and cons to make the tradeoffs explicit.
 
 ### Stairs & Multi-Floor Descent
-Add a `>` stair tile placed by the BSP generator; walking onto it regenerates the next floor with increasing difficulty. Track `currentFloor` in the game slice.
+Build on the demo's linked stairs: place a `>` stair tile with the BSP generator; walking onto it generates the next floor with increasing difficulty. Track `currentFloor` in the game slice.
 
 **Pros**
 - Natural follow-up to the BSP generator — makes it feel like an actual roguelike "crawl"

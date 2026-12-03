@@ -84,6 +84,7 @@ The engine exposes a clean API for the UI layer via the `GameEngine` class:
 - `getPlayerName()` — Query player name
 - `getPlayerHealth()` — Query player health stats
 - `getTurnCount()` — Query current turn count
+- `changeLevel(position, entities, environments)` — Atomically replace floor-local state and move the player, consuming one turn
 
 **Entity Management**:
 - `addEntity(entity)` — Add an enemy to the game
@@ -181,6 +182,11 @@ Manages all game entities (enemies and NPCs) through Redux:
 3. Engine stores entities in Redux state
 4. Game layer implements AI to move enemies via `moveEntity()`
 5. Extension queries entities for rendering and interaction
+
+**Level changes**: The game layer owns maps and retains snapshots of each
+floor's entities and environments. `changeLevel` swaps those snapshots and the
+player position in one Redux action, preserving player progression and avoiding
+transient mixed-floor renders. Unloaded enemies do not emit destruction events.
 
 ### Event Bus
 **Status: Implemented**

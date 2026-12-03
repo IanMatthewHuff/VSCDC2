@@ -34,6 +34,7 @@ The extension package is the UI layer—it binds the game engine to VS Code's na
 - Custom URI scheme: `roguelike://game`
 - `TextDocumentContentProvider` returns rendered map
 - Updates triggered via `onDidChange` event
+- Stair tiles render as `>` and `<`; entering them updates the level name and map through the same state subscription.
 
 ### Input Handling
 - Intercept keyboard in game document
