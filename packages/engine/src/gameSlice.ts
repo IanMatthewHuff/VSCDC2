@@ -2,7 +2,15 @@
  * Game slice - manages global game state
  */
 
-import { createSlice } from "@reduxjs/toolkit";
+import { createAction, createSlice } from "@reduxjs/toolkit";
+import { EntityState, EnvironmentState, Position } from "./types";
+
+/** Replace floor-local state and move the player as one turn. */
+export const changeLevel = createAction<{
+  position: Position;
+  entities: EntityState;
+  environments: EnvironmentState;
+}>("game/changeLevel");
 
 const initialGameState = {
   turnCount: 0,

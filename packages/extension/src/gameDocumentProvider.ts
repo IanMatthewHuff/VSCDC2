@@ -105,6 +105,7 @@ export class GameDocumentProvider implements vscode.TextDocumentContentProvider 
 
     lines.push("");
     lines.push("Controls: WASD to move character, Arrow keys or mouse to move status cursor");
+    lines.push("Walk onto > or < to use stairs.");
 
     return lines.join("\n");
   }

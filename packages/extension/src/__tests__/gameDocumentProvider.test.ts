@@ -69,6 +69,19 @@ describe("GameDocumentProvider", () => {
       // Should have floors (.)
       expect(content).toContain(".");
     });
+
+    it("renders stairs and the current level after a transition", () => {
+      const session = createGame({ excludeEnemies: true });
+      provider.setGameSession(session);
+      expect(provider.provideTextDocumentContent(GAME_DOCUMENT_URI)).toContain(">");
+      session.engine.movePlayerTo(4, 4);
+      session.movePlayer(1, 0);
+      session.movePlayer(1, 0);
+      const content = provider.provideTextDocumentContent(GAME_DOCUMENT_URI);
+      expect(content).toContain("=== Test Level 2 ===");
+      expect(content).toContain("<");
+      expect(content).toContain("D");
+    });
   });
 
   describe("setGameSession", () => {
