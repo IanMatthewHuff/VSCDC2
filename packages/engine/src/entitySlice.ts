@@ -4,6 +4,7 @@
 
 import { createSlice, PayloadAction } from "@reduxjs/toolkit";
 import { EntityState, Enemy, NPC, Position } from "./types";
+import { abilityUsed } from "./abilities";
 
 /**
  * Initial state for entities
@@ -132,6 +133,21 @@ const entitySlice = createSlice({
     clearNPCs: (state) => {
       state.npcs = {};
     },
+  },
+  extraReducers: (builder) => {
+    // Ability damage is applied in the same update as cooldown and turn advance;
+    // targets reduced to 0 HP are removed immediately.
+    builder.addCase(abilityUsed, (state, action) => {
+      const { targetId, damage } = action.payload;
+      const entity = state.entities[targetId];
+      if (!entity) {
+        return;
+      }
+      entity.health.current = Math.max(0, entity.health.current - damage);
+      if (entity.health.current <= 0) {
+        delete state.entities[targetId];
+      }
+    });
   },
 });
 

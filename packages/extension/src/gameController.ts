@@ -21,6 +21,9 @@ import {
   EquipmentItem as GameEquipmentItem,
   ConsumableItem,
   ItemTypeEnum,
+  AbilityStatus,
+  AbilityTarget,
+  AbilityFailureReason,
 } from "@vscdc/game";
 import {
   GameEventType,
@@ -41,6 +44,7 @@ import { PlayerTreeProvider } from "./playerTreeProvider";
 import { EquipmentTreeProvider } from "./equipmentTreeProvider";
 import { InventoryTreeProvider, InventoryItem } from "./inventoryTreeProvider";
 import { CursorLocationTreeProvider } from "./cursorLocationTreeProvider";
+import { AbilitiesTreeProvider, formatAbilityAvailability } from "./abilitiesTreeProvider";
 
 /**
  * Context key that indicates when the game is active
@@ -77,6 +81,7 @@ export class GameController {
   private equipmentTreeProvider: EquipmentTreeProvider;
   private inventoryTreeProvider: InventoryTreeProvider;
   private cursorLocationTreeProvider: CursorLocationTreeProvider;
+  private abilitiesTreeProvider: AbilitiesTreeProvider;
   private outputChannels: GameOutputChannels;
   private gameEditor: vscode.TextEditor | null = null;
   private eventUnsubscribers: Array<() => void> = [];
@@ -84,6 +89,12 @@ export class GameController {
 
   /** Decoration type for lava environments (orange background) */
   private lavaDecorationType: vscode.TextEditorDecorationType;
+  /** Decoration type for valid ability targets while targeting */
+  private targetDecorationType: vscode.TextEditorDecorationType;
+  /** Decoration type for the currently highlighted ability target */
+  private focusedTargetDecorationType: vscode.TextEditorDecorationType;
+  /** True while an ability selection/targeting flow is open */
+  private abilityFlowActive = false;
 
   constructor(
     private context: vscode.ExtensionContext,
@@ -92,6 +103,7 @@ export class GameController {
     equipmentTreeProvider: EquipmentTreeProvider,
     inventoryTreeProvider: InventoryTreeProvider,
     cursorLocationTreeProvider: CursorLocationTreeProvider,
+    abilitiesTreeProvider: AbilitiesTreeProvider,
     outputChannels: GameOutputChannels
   ) {
     this.documentProvider = documentProvider;
@@ -99,11 +111,19 @@ export class GameController {
     this.equipmentTreeProvider = equipmentTreeProvider;
     this.inventoryTreeProvider = inventoryTreeProvider;
     this.cursorLocationTreeProvider = cursorLocationTreeProvider;
+    this.abilitiesTreeProvider = abilitiesTreeProvider;
     this.outputChannels = outputChannels;
 
     // Create decoration types for environments
     this.lavaDecorationType = vscode.window.createTextEditorDecorationType({
       backgroundColor: "rgba(255, 100, 0, 0.5)",
+    });
+    this.targetDecorationType = vscode.window.createTextEditorDecorationType({
+      backgroundColor: "rgba(80, 160, 255, 0.35)",
+      border: "1px solid rgba(80, 160, 255, 0.8)",
+    });
+    this.focusedTargetDecorationType = vscode.window.createTextEditorDecorationType({
+      backgroundColor: "rgba(80, 160, 255, 0.75)",
     });
 
     // Subscribe to cursor/selection changes to update cursor location view
@@ -144,6 +164,7 @@ export class GameController {
       this.gameSession.engine.getInventory(),
       this.gameSession.engine.getInventoryCapacity()
     );
+    this.abilitiesTreeProvider.setAbilities(this.gameSession.getAbilities());
 
     // Update cursor location to initial position
     this.updateCursorLocation();
@@ -198,7 +219,7 @@ export class GameController {
       })
     );
 
-    vscode.window.showInformationMessage("Game started! WASD to move character, Arrow keys or mouse to move status cursor.");
+    vscode.window.showInformationMessage("Game started! WASD to move character, Q to use an ability, X to wait, Arrow keys or mouse to move status cursor.");
   }
 
   /**
@@ -236,7 +257,8 @@ export class GameController {
     // Subscribe to attack events
     const unsubAttack = engine.onEvent(GameEventType.ATTACK, (event: AnyGameEvent) => {
       const attackEvent = event as AttackEvent;
-      const message = `${attackEvent.attackerName} attacked ${attackEvent.targetName} for ${attackEvent.damage} damage. HP: ${attackEvent.targetRemainingHp}/${attackEvent.targetMaxHp}`;
+      const verb = attackEvent.abilityName ? `cast ${attackEvent.abilityName} on` : "attacked";
+      const message = `${attackEvent.attackerName} ${verb} ${attackEvent.targetName} for ${attackEvent.damage} damage. HP: ${attackEvent.targetRemainingHp}/${attackEvent.targetMaxHp}`;
       this.logCombat(message);
     });
     this.eventUnsubscribers.push(unsubAttack);
@@ -517,6 +539,7 @@ export class GameController {
     this.equipmentTreeProvider.setEquipment(null);
     this.inventoryTreeProvider.setInventory([], 20);
     this.cursorLocationTreeProvider.setLocationInfo(null);
+    this.abilitiesTreeProvider.setAbilities(null);
     vscode.commands.executeCommand("setContext", GAME_ACTIVE_CONTEXT, false);
   }
 
@@ -556,12 +579,8 @@ export class GameController {
 
     const result = this.gameSession.movePlayer(dx, dy);
 
-    // Update player stats and equipment after any action
-    this.playerTreeProvider.setPlayerStats(this.gameSession.getPlayerStats());
-    this.equipmentTreeProvider.setEquipment(this.gameSession.engine.getPlayerEquipment());
-
-    // Update cursor location after movement
-    this.updateCursorLocation();
+    // Update sidebar views after any action
+    this.refreshAfterAction();
 
     if (result.actionType === "interact" && result.interactTarget) {
       // Handle NPC interaction
@@ -956,12 +975,185 @@ export class GameController {
     }
   }
 
+  // ============================================
+  // Abilities
+  // ============================================
+
+  /**
+   * Refresh the player, equipment, and ability views plus cursor location
+   * after a turn-consuming action
+   */
+  private refreshAfterAction(): void {
+    if (!this.gameSession) return;
+    this.playerTreeProvider.setPlayerStats(this.gameSession.getPlayerStats());
+    this.equipmentTreeProvider.setEquipment(this.gameSession.engine.getPlayerEquipment());
+    this.abilitiesTreeProvider.setAbilities(this.gameSession.getAbilities());
+    this.updateCursorLocation();
+  }
+
+  /**
+   * Use an ability: choose the ability (unless given), then choose a target
+   * from the enemies currently in range and line of sight. Valid targets are
+   * highlighted on the map while choosing. Cancelling consumes no turn.
+   * @param abilityId Optional ability to use (e.g. when clicked in the sidebar)
+   */
+  async useAbility(abilityId?: string): Promise<void> {
+    if (!this.gameSession || this.abilityFlowActive) return;
+    const session = this.gameSession;
+    this.abilityFlowActive = true;
+    try {
+      const ability = abilityId
+        ? session.getAbilities().find((a) => a.definition.id === abilityId)
+        : await this.pickAbility(session.getAbilities());
+      if (!ability || this.gameSession !== session) return;
+
+      if (!ability.ready) {
+        vscode.window.showInformationMessage(
+          `${ability.definition.name} is recharging (${formatAbilityAvailability(ability)}).`
+        );
+        return;
+      }
+
+      const targets = session.getAbilityTargets(ability.definition.id);
+      if (targets.length === 0) {
+        vscode.window.showInformationMessage(
+          `No enemies in range (${ability.definition.range}) and line of sight for ${ability.definition.name}.`
+        );
+        return;
+      }
+
+      const target = await this.pickAbilityTarget(ability, targets);
+      if (!target || this.gameSession !== session) return;
+
+      const result = session.useAbility(ability.definition.id, target.enemy.id);
+      if (!result.success) {
+        vscode.window.showWarningMessage(
+          `${ability.definition.name} failed: ${describeAbilityFailure(result.reason)}.`
+        );
+      }
+      this.refreshAfterAction();
+    } finally {
+      this.clearTargetDecorations();
+      this.abilityFlowActive = false;
+    }
+  }
+
+  /**
+   * Spend a turn without moving (lets ability cooldowns recover)
+   */
+  waitTurn(): void {
+    if (!this.gameSession || this.abilityFlowActive) return;
+    this.gameSession.wait();
+    this.refreshAfterAction();
+  }
+
+  /**
+   * Show a quick pick of learned abilities
+   * @returns The chosen ability, or undefined if cancelled or none are known
+   */
+  private async pickAbility(abilities: AbilityStatus[]): Promise<AbilityStatus | undefined> {
+    if (abilities.length === 0) {
+      vscode.window.showInformationMessage("You don't know any abilities yet.");
+      return undefined;
+    }
+    const items = abilities.map((status) => ({
+      label: `${status.ready ? "$(zap)" : "$(watch)"} ${status.definition.name}`,
+      description: formatAbilityAvailability(status),
+      detail: `${status.definition.description} Range ${status.definition.range}, cooldown ${status.definition.cooldown}.`,
+      status,
+    }));
+    const selected = await vscode.window.showQuickPick(items, {
+      title: "Use Ability",
+      placeHolder: "Choose an ability",
+    });
+    return selected?.status;
+  }
+
+  /**
+   * Highlight valid targets and show a quick pick to choose one
+   * @returns The chosen target, or undefined if cancelled
+   */
+  private async pickAbilityTarget(
+    ability: AbilityStatus,
+    targets: AbilityTarget[]
+  ): Promise<AbilityTarget | undefined> {
+    this.showTargetDecorations(targets);
+    const items = targets.map((target) => ({
+      label: `${target.enemy.displayChar} ${target.enemy.name}`,
+      description: `${target.predictedDamage} dmg · HP ${target.enemy.health.current}/${target.enemy.health.max}`,
+      detail:
+        `Distance ${target.distance}` +
+        (target.predictedDamage >= target.enemy.health.current ? " · lethal" : ""),
+      target,
+    }));
+    const selected = await vscode.window.showQuickPick(items, {
+      title: `${ability.definition.name}: choose a target`,
+      placeHolder: "Highlighted enemies are in range and line of sight",
+      onDidSelectItem: (item) => {
+        const focused = (item as (typeof items)[number]).target;
+        this.showFocusedTargetDecoration(focused);
+      },
+    });
+    return selected?.target;
+  }
+
+  /**
+   * Highlight all valid ability targets on the map
+   */
+  private showTargetDecorations(targets: AbilityTarget[]): void {
+    if (!this.gameEditor) return;
+    const ranges = targets.map((t) =>
+      this.convertGamePositionToEditorRange(t.enemy.position.x, t.enemy.position.y)
+    );
+    this.gameEditor.setDecorations(this.targetDecorationType, ranges);
+  }
+
+  /**
+   * Emphasize the target currently highlighted in the quick pick
+   */
+  private showFocusedTargetDecoration(target: AbilityTarget): void {
+    if (!this.gameEditor) return;
+    const range = this.convertGamePositionToEditorRange(target.enemy.position.x, target.enemy.position.y);
+    this.gameEditor.setDecorations(this.focusedTargetDecorationType, [range]);
+  }
+
+  /**
+   * Remove all ability targeting highlights
+   */
+  private clearTargetDecorations(): void {
+    if (!this.gameEditor) return;
+    this.gameEditor.setDecorations(this.targetDecorationType, []);
+    this.gameEditor.setDecorations(this.focusedTargetDecorationType, []);
+  }
+
   dispose(): void {
     this.stopGame();
     this.lavaDecorationType.dispose();
+    this.targetDecorationType.dispose();
+    this.focusedTargetDecorationType.dispose();
     for (const disposable of this.disposables) {
       disposable.dispose();
     }
     this.disposables = [];
+  }
+}
+
+/**
+ * Human-readable explanation for a rejected ability use
+ */
+function describeAbilityFailure(reason: AbilityFailureReason): string {
+  switch (reason) {
+    case "unknown_ability":
+      return "you don't know that ability";
+    case "on_cooldown":
+      return "it is still recharging";
+    case "invalid_target":
+      return "the target is gone";
+    case "out_of_range":
+      return "the target is out of range";
+    case "no_line_of_sight":
+      return "the target is not in line of sight";
+    case "player_dead":
+      return "you are dead";
   }
 }

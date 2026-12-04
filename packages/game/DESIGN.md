@@ -125,6 +125,20 @@ Turn-based combat system using the engine's stat-based damage formula:
 - NPCs with `canBeAttacked: false` cannot be targeted
 - Player does not move during NPC interactions
 
+### Abilities
+**Status: Implemented** (`src/abilities.ts`)
+
+| Ability | Range | Cooldown | Damage | Granted |
+|---|---|---|---|---|
+| Arc Bolt (spell) | 4 | 2 | 4 − defense | At start (both sample room and dungeon crawl) |
+| Power Strike (technique) | 1 | 3 | 2 + player attack − defense | Defined, not yet granted (future warrior kit) |
+
+- **Targeting**: `GameSession.getAbilityTargets(id)` returns living enemies within range (Manhattan) and line of sight, nearest first, each with predicted damage. NPCs are never targets.
+- **Line of sight**: Bresenham line; every intermediate tile must be walkable, and diagonal steps can't slip between two walls. Entities don't block sight.
+- **After a cast**: kills grant normal enemy XP, then enemies take their turns, the same as a melee attack. `GameSession.wait()` passes a turn so cooldowns can tick.
+- **Sample dungeon**: from the start, Arc Bolt hits the Target Dummy (distance 2) for 3 and the Goblin (distance 4) for 4. The Sage's help dialog includes "Teach me to fight from afar." explaining the spell.
+- **Balance intent**: Arc Bolt rewards keeping distance and finding sightlines, but its cooldown means you can't kite indefinitely. Power Strike is a burst option that rewards closing in.
+
 ### Dialog System
 **Status: Implemented**
 

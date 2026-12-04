@@ -12,6 +12,7 @@ import { PlayerTreeProvider } from "./playerTreeProvider";
 import { CursorLocationTreeProvider } from "./cursorLocationTreeProvider";
 import { EquipmentTreeProvider } from "./equipmentTreeProvider";
 import { InventoryTreeProvider } from "./inventoryTreeProvider";
+import { AbilitiesTreeProvider, USE_ABILITY_COMMAND, resolveAbilityIdArgument } from "./abilitiesTreeProvider";
 
 let gameController: GameController | undefined;
 let outputChannels: GameOutputChannels | undefined;
@@ -72,6 +73,13 @@ export function activate(context: vscode.ExtensionContext): void {
   );
   context.subscriptions.push(inventoryTreeProvider);
 
+  // Create the abilities tree provider
+  const abilitiesTreeProvider = new AbilitiesTreeProvider();
+  context.subscriptions.push(
+    vscode.window.registerTreeDataProvider("vscdc.abilitiesView", abilitiesTreeProvider)
+  );
+  context.subscriptions.push(abilitiesTreeProvider);
+
   // Create the game controller
   gameController = new GameController(
     context,
@@ -80,6 +88,7 @@ export function activate(context: vscode.ExtensionContext): void {
     equipmentTreeProvider,
     inventoryTreeProvider,
     cursorLocationTreeProvider,
+    abilitiesTreeProvider,
     outputChannels
   );
   context.subscriptions.push(gameController);
@@ -184,6 +193,18 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
     vscode.commands.registerCommand("vscdc.spendStatPoints", async () => {
       await gameController?.spendStatPoints();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand(USE_ABILITY_COMMAND, async (arg?: unknown) => {
+      await gameController?.useAbility(resolveAbilityIdArgument(arg));
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand("vscdc.wait", () => {
+      gameController?.waitTurn();
     })
   );
 

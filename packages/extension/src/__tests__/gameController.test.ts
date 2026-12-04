@@ -10,6 +10,7 @@ import { PlayerTreeProvider } from "../playerTreeProvider";
 import { EquipmentTreeProvider } from "../equipmentTreeProvider";
 import { InventoryTreeProvider } from "../inventoryTreeProvider";
 import { CursorLocationTreeProvider } from "../cursorLocationTreeProvider";
+import { AbilitiesTreeProvider } from "../abilitiesTreeProvider";
 
 // Store selection change listeners so tests can trigger them
 let selectionChangeListeners: Array<(event: any) => void> = [];
@@ -44,6 +45,9 @@ vi.mock("vscode", () => {
     ThemeColor: class {
       constructor(public readonly id: string) {}
     },
+    ThemeIcon: class {
+      constructor(public readonly id: string) {}
+    },
     EventEmitter: MockEventEmitter,
     TreeItem: class {
       label: string;
@@ -71,6 +75,8 @@ vi.mock("vscode", () => {
         setDecorations: vi.fn(),
       }),
       showInformationMessage: vi.fn(),
+      showWarningMessage: vi.fn(),
+      showQuickPick: vi.fn(),
       onDidChangeTextEditorSelection: vi.fn((listener: (event: any) => void) => {
         selectionChangeListeners.push(listener);
         return { dispose: vi.fn() };
@@ -124,6 +130,7 @@ describe("GameController", () => {
   let equipmentTreeProvider: EquipmentTreeProvider;
   let inventoryTreeProvider: InventoryTreeProvider;
   let cursorLocationTreeProvider: CursorLocationTreeProvider;
+  let abilitiesTreeProvider: AbilitiesTreeProvider;
   let mockOutputChannels: GameOutputChannels;
 
   beforeEach(() => {
@@ -140,6 +147,7 @@ describe("GameController", () => {
     equipmentTreeProvider = new EquipmentTreeProvider();
     inventoryTreeProvider = new InventoryTreeProvider();
     cursorLocationTreeProvider = new CursorLocationTreeProvider();
+    abilitiesTreeProvider = new AbilitiesTreeProvider();
     mockOutputChannels = createMockOutputChannels();
     controller = new GameController(
       mockContext,
@@ -148,6 +156,7 @@ describe("GameController", () => {
       equipmentTreeProvider,
       inventoryTreeProvider,
       cursorLocationTreeProvider,
+      abilitiesTreeProvider,
       mockOutputChannels
     );
   });
@@ -191,7 +200,7 @@ describe("GameController", () => {
       await controller.startGame();
 
       expect(vscode.window.showInformationMessage).toHaveBeenCalledWith(
-        "Game started! WASD to move character, Arrow keys or mouse to move status cursor."
+        "Game started! WASD to move character, Q to use an ability, X to wait, Arrow keys or mouse to move status cursor."
       );
     });
 
@@ -467,6 +476,119 @@ describe("GameController", () => {
       expect(entity?.health).toBeDefined();
       expect(entity?.health.current).toBe(6);
       expect(entity?.health.max).toBe(6);
+    });
+  });
+
+  describe("abilities", () => {
+    /** Quick pick items passed to the most recent showQuickPick call */
+    function lastQuickPickItems(): Array<{ label: string; target?: { enemy: { name: string } } }> {
+      const calls = vi.mocked(vscode.window.showQuickPick).mock.calls;
+      return calls[calls.length - 1][0] as Array<{ label: string; target?: { enemy: { name: string } } }>;
+    }
+
+    async function gameEditor(): Promise<{ setDecorations: ReturnType<typeof vi.fn> }> {
+      return (await vi.mocked(vscode.window.showTextDocument).mock.results[0].value) as {
+        setDecorations: ReturnType<typeof vi.fn>;
+      };
+    }
+
+    function dummyHp(): number | undefined {
+      return controller["gameSession"]?.getEntities().find((e) => e.type === "target_dummy")?.health.current;
+    }
+
+    it("populates the abilities view on start and clears it on stop", async () => {
+      const spy = vi.spyOn(abilitiesTreeProvider, "setAbilities");
+      await controller.startGame();
+      expect(spy.mock.calls[0][0]?.map((a) => a.definition.name)).toEqual(["Arc Bolt"]);
+
+      controller.stopGame();
+      expect(spy).toHaveBeenLastCalledWith(null);
+    });
+
+    it("casts the chosen ability on the chosen target and logs it", async () => {
+      await controller.startGame({ excludeEnemies: true });
+      vi.mocked(vscode.window.showQuickPick)
+        .mockImplementationOnce(async (items) => (items as unknown[])[0] as never)
+        .mockImplementationOnce(async (items) => (items as unknown[])[0] as never);
+
+      await controller.useAbility();
+
+      expect(dummyHp()).toBe(3);
+      expect(lastQuickPickItems()[0].target?.enemy.name).toBe("Target Dummy");
+      expect(mockOutputChannels.combatLog.appendLine).toHaveBeenCalledWith(
+        expect.stringContaining("cast Arc Bolt on Target Dummy for 3 damage")
+      );
+    });
+
+    it("highlights targets while choosing and clears highlights afterwards", async () => {
+      await controller.startGame({ excludeEnemies: true });
+      const editor = await gameEditor();
+      let rangesDuringPick: unknown[] = [];
+      vi.mocked(vscode.window.showQuickPick).mockImplementationOnce(async (items) => {
+        rangesDuringPick = editor.setDecorations.mock.calls[editor.setDecorations.mock.calls.length - 1][1];
+        return undefined as never;
+      });
+
+      await controller.useAbility("arc_bolt");
+
+      // Target dummy at (2,2) -> editor line 2 + header lines
+      expect(rangesDuringPick).toEqual([expect.objectContaining({ startLine: 5, startChar: 2 })]);
+      const calls = editor.setDecorations.mock.calls;
+      expect(calls[calls.length - 1][1]).toEqual([]);
+      expect(calls[calls.length - 2][1]).toEqual([]);
+    });
+
+    it("consumes no turn when targeting is cancelled", async () => {
+      await controller.startGame({ excludeEnemies: true });
+      const turn = controller["gameSession"]!.engine.getTurnCount();
+      vi.mocked(vscode.window.showQuickPick).mockResolvedValueOnce(undefined as never);
+
+      await controller.useAbility("arc_bolt");
+
+      expect(controller["gameSession"]!.engine.getTurnCount()).toBe(turn);
+      expect(dummyHp()).toBe(6);
+    });
+
+    it("reports when there are no targets without consuming a turn", async () => {
+      await controller.startGame({ excludeEnemies: true });
+      const session = controller["gameSession"]!;
+      for (const enemy of session.getEntities()) {
+        session.engine.removeEntity(enemy.id);
+      }
+      const turn = session.engine.getTurnCount();
+
+      await controller.useAbility("arc_bolt");
+
+      expect(vscode.window.showQuickPick).not.toHaveBeenCalled();
+      expect(vscode.window.showInformationMessage).toHaveBeenCalledWith(
+        expect.stringContaining("No enemies in range")
+      );
+      expect(session.engine.getTurnCount()).toBe(turn);
+    });
+
+    it("refuses abilities that are recharging", async () => {
+      await controller.startGame({ excludeEnemies: true });
+      const session = controller["gameSession"]!;
+      session.useAbility("arc_bolt", session.getEntities()[0].id);
+
+      await controller.useAbility("arc_bolt");
+
+      expect(vscode.window.showQuickPick).not.toHaveBeenCalled();
+      expect(vscode.window.showInformationMessage).toHaveBeenCalledWith(
+        "Arc Bolt is recharging (2 turns)."
+      );
+    });
+
+    it("waitTurn advances the turn and refreshes ability cooldowns", async () => {
+      await controller.startGame({ excludeEnemies: true });
+      const session = controller["gameSession"]!;
+      const spy = vi.spyOn(abilitiesTreeProvider, "setAbilities");
+      const turn = session.engine.getTurnCount();
+
+      controller.waitTurn();
+
+      expect(session.engine.getTurnCount()).toBe(turn + 1);
+      expect(spy).toHaveBeenCalled();
     });
   });
 });

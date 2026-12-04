@@ -16,6 +16,7 @@ export enum GameEventType {
   EXPERIENCE_GAINED = "experience_gained",
   LEVEL_UP = "level_up",
   STAT_POINT_SPENT = "stat_point_spent",
+  ABILITY_USED = "ability_used",
 }
 
 /**
@@ -62,6 +63,10 @@ export interface AttackEvent extends GameEvent {
   damage: number;
   targetRemainingHp: number;
   targetMaxHp: number;
+  /** Set when the attack came from an ability rather than a basic attack */
+  abilityId?: string;
+  /** Display name of the ability, when applicable */
+  abilityName?: string;
 }
 
 /**
@@ -161,6 +166,22 @@ export interface StatPointSpentEvent extends GameEvent {
 }
 
 /**
+ * Event emitted when the player successfully uses an ability
+ */
+export interface AbilityUsedEvent extends GameEvent {
+  type: GameEventType.ABILITY_USED;
+  abilityId: string;
+  abilityName: string;
+  userId: string;
+  userName: string;
+  targetId: string;
+  targetName: string;
+  damage: number;
+  /** Turn-advancing actions until the ability is ready again */
+  cooldownRemaining: number;
+}
+
+/**
  * Union type of all possible game events
  */
 export type AnyGameEvent =
@@ -176,4 +197,5 @@ export type AnyGameEvent =
   | EquipmentUnequippedEvent
   | ExperienceGainedEvent
   | LevelUpEvent
-  | StatPointSpentEvent;
+  | StatPointSpentEvent
+  | AbilityUsedEvent;
