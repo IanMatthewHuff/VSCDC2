@@ -3,7 +3,8 @@
  */
 
 import { createSlice, PayloadAction } from "@reduxjs/toolkit";
-import { Player, Position, EquipmentItem, ConsumableItem, EquipmentSlot, DEFAULT_INVENTORY_CAPACITY } from "./types";
+import { Player, Position, EquipmentItem, ConsumableItem, EquipmentSlot, DEFAULT_INVENTORY_CAPACITY, AbilityDefinition } from "./types";
+import { abilityUsed } from "./abilities";
 
 // ============================================
 // Leveling Constants
@@ -57,6 +58,7 @@ const initialPlayerState: Player = {
   level: 1,
   experience: 0,
   statPoints: 0,
+  abilities: [],
 };
 
 /**
@@ -218,6 +220,31 @@ export const playerSlice = createSlice({
       }
       state.statPoints -= 1;
     },
+    /**
+     * Learn a new ability (ignored if an ability with the same ID is already known).
+     * Newly learned abilities are ready immediately.
+     */
+    learnAbility: (state, action: PayloadAction<{ definition: AbilityDefinition }>) => {
+      const { definition } = action.payload;
+      if (state.abilities.some((a) => a.definition.id === definition.id)) {
+        return;
+      }
+      state.abilities.push({ definition, readyAtTurn: 0 });
+    },
+    /**
+     * Forget a learned ability by ID
+     */
+    forgetAbility: (state, action: PayloadAction<{ abilityId: string }>) => {
+      state.abilities = state.abilities.filter((a) => a.definition.id !== action.payload.abilityId);
+    },
+  },
+  extraReducers: (builder) => {
+    builder.addCase(abilityUsed, (state, action) => {
+      const ability = state.abilities.find((a) => a.definition.id === action.payload.abilityId);
+      if (ability) {
+        ability.readyAtTurn = action.payload.readyAtTurn;
+      }
+    });
   },
 });
 
@@ -241,5 +268,7 @@ export const {
   removeConsumable,
   grantExperience,
   spendStatPoint,
+  learnAbility,
+  forgetAbility,
 } = playerSlice.actions;
 export default playerSlice.reducer;

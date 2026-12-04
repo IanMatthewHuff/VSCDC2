@@ -38,6 +38,7 @@ The extension package is the UI layer—it binds the game engine to VS Code's na
 ### Input Handling
 - Intercept keyboard in game document
 - Translate keypresses to engine actions
+- `Q` (`vscdc.useAbility`) starts the ability flow; `X` (`vscdc.wait`) passes a turn
 - Support vim-style (`hjkl`) and arrow key movement
 
 ### Colorization
@@ -64,6 +65,12 @@ The extension package is the UI layer—it binds the game engine to VS Code's na
   - Entities at the location (enemies and NPCs)
 - Updates automatically when player moves or cursor moves
 - Handles multiple entities per square
+
+### Abilities View
+- Lists learned abilities with a "Ready" / "N turns" cooldown description
+- Clicking a ready ability (or its inline ⚡ button) runs `vscdc.useAbility` with that ability
+- Ability flow: Quick Pick for the ability (skipped if given), then Quick Pick for the target showing distance and predicted damage. Valid targets are highlighted on the map, and the focused target gets a stronger highlight. Cancelling consumes no turn.
+- The controller relies on `GameSession.getAbilityTargets()` and `useAbility()`; all range and line-of-sight rules live in the game package.
 
 ## NPC Dialog System
 

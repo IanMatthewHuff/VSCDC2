@@ -3,6 +3,7 @@
  */
 
 import { createSlice } from "@reduxjs/toolkit";
+import { abilityUsed } from "./abilities";
 
 const initialGameState = {
   turnCount: 0,
@@ -27,6 +28,12 @@ export const gameSlice = createSlice({
     resetTurn: (state) => {
       state.turnCount = 0;
     },
+  },
+  extraReducers: (builder) => {
+    // Using an ability consumes exactly one turn
+    builder.addCase(abilityUsed, (state) => {
+      state.turnCount += 1;
+    });
   },
 });
 

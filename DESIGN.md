@@ -281,6 +281,18 @@ Player gains XP from killing enemies and completing floors. XP accumulates until
 
 See `packages/engine/DESIGN.md` for implementation details.
 
+### 5.5.1 Abilities — DECIDED: Data-Defined, Cooldown-Gated, Atomic Casts
+
+Players can learn **active abilities** (mage spells, warrior techniques) defined as plain data (`AbilityDefinition`: targeting, range, cooldown, effect). The first effect type is targeted damage.
+
+- **Engine** owns generic rules: cooldown tracking (`readyAtTurn` on each learned ability), range checks, damage calculation, and a single `abilityUsed` Redux action handled by the player, game, and entity slices. A cast is atomic: a failed validation dispatches nothing, and a successful cast emits `ATTACK` → `ABILITY_USED` (→ `ENTITY_DESTROYED`).
+- **Game** owns specific abilities (Arc Bolt, Power Strike), line-of-sight rules, XP for kills, and enemy turns after a cast. The player starts with Arc Bolt in both the sample room and the dungeon crawl.
+- **Extension** is a thin UI: an Abilities tree view, `Q` to use an ability (Quick Pick for ability, then target, with on-map target highlighting and damage previews), and `X` to wait a turn.
+
+**Why**: Range plus line of sight plus cooldowns make abilities a *positioning* decision rather than a damage button, which fits the tactical design. Showing predicted damage and highlighting valid targets keeps all tactically relevant information visible. Waiting is needed so the player can let a cooldown tick without being forced to move.
+
+**Simplifications (for now)**: range is Manhattan distance; walls block line of sight but entities don't; no mana or resource cost; abilities target enemies only.
+
 ### 5.6 Map Representation
 - 2D array of tiles (simple, fast)
 - Each tile has: terrain type, entity references, item stack

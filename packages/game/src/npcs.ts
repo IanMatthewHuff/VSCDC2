@@ -116,7 +116,19 @@ const sageDialogTree: DialogTree = {
         "I offer knowledge, warnings, and encouragement.",
         "Beyond that, your fate is your own.",
       ],
-      options: [{ text: "That's enough. Thank you.", nextNodeId: null }],
+      options: [
+        { text: "Teach me to fight from afar.", nextNodeId: "arc_bolt" },
+        { text: "That's enough. Thank you.", nextNodeId: null },
+      ],
+    },
+    arc_bolt: {
+      id: "arc_bolt",
+      text: [
+        "You already carry the spark of Arc Bolt.",
+        "Press 'q' to choose a foe within four paces and in clear sight.",
+        "The spell must rest two turns before it answers again. Press 'x' to wait.",
+      ],
+      options: [{ text: "I'll practice on the dummy.", nextNodeId: null }],
     },
     defeat: {
       id: "defeat",

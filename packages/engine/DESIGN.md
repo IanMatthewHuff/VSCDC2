@@ -109,6 +109,13 @@ The engine exposes a clean API for the UI layer via the `GameEngine` class:
 - `removeEnvironment(position)` — Remove environment from position
 - `applyEnvironmentDamage(type, damage)` — Apply environment damage to player
 
+**Abilities**:
+- `learnAbility(definition)` — Teach the player an ability (returns false if invalid or already known)
+- `getAbilities()` / `getAbility(id)` — Query learned abilities with cooldown status
+- `getAbilityDamage(abilityId, targetId)` — Predict damage for a cast
+- `useAbility(abilityId, targetId)` — Validate (alive, known, off cooldown, valid target, in range) and cast; returns `{ success, reason?, damage?, killed? }`
+- `waitTurn()` — Pass a turn without acting (lets cooldowns tick)
+
 Future additions:
 - `submitAction(action)` — Submit generic actions
 - `getVisibleMap()` — Query visible map state
@@ -140,6 +147,7 @@ Future additions:
 - ✓ Environment event types (ENVIRONMENT_ENTERED, ENVIRONMENT_DAMAGE)
 - ✓ Leveling system with XP, levels, and stat point allocation
 - ✓ Leveling event types (EXPERIENCE_GAINED, LEVEL_UP, STAT_POINT_SPENT)
+- ✓ Ability system: learned abilities on the player, cooldowns, range checks, atomic `abilityUsed` cast action, `ABILITY_USED` event
 - ✓ Comprehensive test suite for core functionality
 
 ### Planned
@@ -318,3 +326,13 @@ The engine provides a complete leveling system for player progression:
 4. Stat points are granted and `LEVEL_UP` event is emitted
 5. Excess XP carries over to next level
 6. Player can spend points via `spendStatPoint(stat)` at any time
+
+### Ability System
+
+Abilities are data (`AbilityDefinition`) stored on the player as `LearnedAbility { definition, readyAtTurn }`.
+
+- **Cooldowns** are turn-based: a cast at turn `T` sets `readyAtTurn = T + 1 + cooldown`. Because the cast itself advances the turn, `cooldownRemaining = max(0, readyAtTurn - turnCount)` equals `cooldown` immediately after casting.
+- **Casting** is one `abilityUsed` action handled by three slices: `playerSlice` sets `readyAtTurn`, `gameSlice` increments the turn, and `entitySlice` applies damage and removes dead targets. A single dispatch keeps casts atomic, and failed validation leaves state untouched.
+- **Damage**: `power` (+ player attack when `addPlayerAttack`) − target defense, minimum 0. This reuses the attack/defense model.
+- **Events**: middleware emits `ATTACK` (with `abilityId` and `abilityName`), then `ABILITY_USED`; `ENTITY_DESTROYED` follows through the normal removal detection.
+- **Not in engine**: line of sight and specific abilities live in the game package, since visibility rules are game design.

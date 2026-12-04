@@ -97,6 +97,54 @@ export interface PlayerEquipment {
 /** Default inventory capacity */
 export const DEFAULT_INVENTORY_CAPACITY = 20;
 
+// ============================================
+// Abilities
+// ============================================
+
+/**
+ * Effect applied by an ability. Discriminated by `type` so new effects
+ * (knockback, heal, area damage, ...) can be added without breaking consumers.
+ */
+export type AbilityEffect = {
+  type: "damage";
+  /** Flat attack power of the ability */
+  power: number;
+  /** When true, the player's total attack is added to `power` (e.g. weapon techniques) */
+  addPlayerAttack?: boolean;
+};
+
+/**
+ * What an ability may target
+ */
+export type AbilityTargeting = "enemy";
+
+/**
+ * Serializable definition of an active ability (spell, technique, ...).
+ * Content (names, numbers) is supplied by the game package.
+ */
+export interface AbilityDefinition {
+  /** Stable unique identifier */
+  id: string;
+  name: string;
+  description: string;
+  /** What the ability may target (currently only single enemies) */
+  targeting: AbilityTargeting;
+  /** Maximum Manhattan distance to the target (1 = adjacent only) */
+  range: number;
+  /** Number of turn-advancing actions required after use before it is ready again */
+  cooldown: number;
+  effect: AbilityEffect;
+}
+
+/**
+ * An ability the player has learned, plus its cooldown state
+ */
+export interface LearnedAbility {
+  definition: AbilityDefinition;
+  /** Turn count at which the ability becomes usable again */
+  readyAtTurn: number;
+}
+
 /**
  * Represents the player character
  */
@@ -123,6 +171,8 @@ export interface Player {
   experience: number;
   /** Unspent stat points available to allocate */
   statPoints: number;
+  /** Active abilities the player has learned */
+  abilities: LearnedAbility[];
 }
 
 /**

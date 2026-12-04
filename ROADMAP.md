@@ -118,10 +118,23 @@ Pure content expansion: a second active enemy with different stats or a ranged a
 - Without FOV or multi-floor, variety adds only modest depth
 - Risk of over-tuning; balance work needed
 
+### More Ability Effects (heal, knockback, area, blink)
+**Pros**: Knockback and blink give "always provide an out" escape options, and area damage rewards grouping enemies at choke points. The effect union in `AbilityEffect` is designed to extend.
+**Cons**: Each effect needs new targeting modes (self, tile, area) and UI for picking tiles rather than enemies.
+
+### Character Classes (Mage / Warrior starting kits)
+**Pros**: Different starting abilities (Arc Bolt vs Power Strike) change how runs play out, a meaningful build choice.
+**Cons**: Needs a class-selection UI at game start and balance work per class.
+
+### Learning Abilities In-Run (NPC teachers / level-up choices)
+**Pros**: Ties abilities into progression; level-up could offer "new ability vs stat points".
+**Cons**: Needs an ability pool and probably the class system first.
+
 ---
 
 ## Shipped
 
+- **Character Abilities** — Data-defined active abilities with cooldowns, range, and line of sight. The engine handles atomic casts; the game adds Arc Bolt (granted at start) and Power Strike; the UI adds an Abilities view, `Q` to cast with target highlighting and damage preview, and `X` to wait.
 - **BSP Dungeon Generator** ([PR #9](https://github.com/IanMatthewHuff/VSCDC2/pull/9)) — Seeded PRNG + BSP procedural level generation, `createDungeonCrawl()` session factory, `vscdc.startDungeonCrawl` command.
 - **Player Leveling** ([PR #8](https://github.com/IanMatthewHuff/VSCDC2/pull/8)) — XP from kills/floors, stat points allocation, level-up UI.
 

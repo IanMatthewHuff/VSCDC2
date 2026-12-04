@@ -18,9 +18,11 @@ import {
   ExperienceGainedEvent,
   LevelUpEvent,
   StatPointSpentEvent,
+  AbilityUsedEvent,
   AnyGameEvent,
 } from "./events";
 import { selectEnvironmentAt } from "./environmentSlice";
+import { abilityUsed } from "./abilities";
 
 /**
  * Event handler callback type
@@ -193,6 +195,11 @@ export function createEventMiddleware(
     }
     pendingAttacks = [];
 
+    // Emit ability events directly from the committed action (no pending queue needed)
+    if (abilityUsed.match(action)) {
+      emitAbilityEvents(eventHandlers, action.payload, nextState);
+    }
+
     // Emit environment damage events for any pending damage
     for (const envDamage of pendingEnvironmentDamages) {
       const damageEvent: EnvironmentDamageEvent = {
@@ -322,6 +329,45 @@ export function createEventMiddleware(
 
     return result;
   };
+}
+
+/**
+ * Emit the attack and ability-used events for a committed ability use
+ */
+function emitAbilityEvents(
+  eventHandlers: Map<GameEventType, Set<EventHandler>>,
+  payload: ReturnType<typeof abilityUsed>["payload"],
+  nextState: GameState
+): void {
+  const target = nextState.entities.entities[payload.targetId];
+  const attackEvent: AttackEvent = {
+    type: GameEventType.ATTACK,
+    timestamp: Date.now(),
+    attackerId: payload.attackerId,
+    attackerName: payload.attackerName,
+    targetId: payload.targetId,
+    targetName: payload.targetName,
+    damage: payload.damage,
+    targetRemainingHp: target?.health.current ?? 0,
+    targetMaxHp: payload.targetMaxHp,
+    abilityId: payload.abilityId,
+    abilityName: payload.abilityName,
+  };
+  emitEvent(eventHandlers, attackEvent);
+
+  const abilityEvent: AbilityUsedEvent = {
+    type: GameEventType.ABILITY_USED,
+    timestamp: Date.now(),
+    abilityId: payload.abilityId,
+    abilityName: payload.abilityName,
+    userId: payload.attackerId,
+    userName: payload.attackerName,
+    targetId: payload.targetId,
+    targetName: payload.targetName,
+    damage: payload.damage,
+    cooldownRemaining: Math.max(0, payload.readyAtTurn - nextState.game.turnCount),
+  };
+  emitEvent(eventHandlers, abilityEvent);
 }
 
 /**

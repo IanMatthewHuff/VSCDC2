@@ -4,7 +4,7 @@
 
 import { Store } from "@reduxjs/toolkit";
 import { createGameStore, CreateStoreOptions } from "./store";
-import { GameState, Enemy, NPC, Position, Environment, EquipmentItem, ConsumableItem, PlayerEquipment } from "./types";
+import { GameState, Enemy, NPC, Position, Environment, EquipmentItem, ConsumableItem, PlayerEquipment, AbilityDefinition } from "./types";
 import { 
   movePlayer, 
   movePlayerBy, 
@@ -25,9 +25,20 @@ import {
   removeConsumable,
   grantExperience,
   spendStatPoint,
+  learnAbility,
   getXpForNextLevel,
   StatType,
 } from "./playerSlice";
+import {
+  abilityUsed,
+  AbilityFailureReason,
+  AbilityStatus,
+  calculateAbilityDamage,
+  getAbilityPower,
+  getAbilityStatus,
+  manhattanDistance,
+  validateAbilityDefinition,
+} from "./abilities";
 import { incrementTurn } from "./gameSlice";
 import {
   addEntity,
@@ -51,6 +62,13 @@ import {
 } from "./environmentSlice";
 import { GameEventType, AnyGameEvent } from "./events";
 import { EventHandler, queueAttackEvent, queueEnvironmentDamageEvent, queueExperienceGainEvent, queueStatPointSpentEvent } from "./eventMiddleware";
+
+/**
+ * Result of attempting to use an ability. On failure, no state is changed.
+ */
+export type AbilityUseResult =
+  | { success: true; damage: number; targetDestroyed: boolean; target: Enemy }
+  | { success: false; reason: AbilityFailureReason };
 
 /**
  * Result of an attack action
@@ -655,5 +673,116 @@ export class GameEngine {
    */
   public canSpendStatPoints(): boolean {
     return this.getPlayerStatPoints() > 0;
+  }
+
+  // ============================================
+  // Abilities
+  // ============================================
+
+  /**
+   * Teach the player an ability. Newly learned abilities are ready immediately.
+   * @param definition The ability definition
+   * @returns true if learned; false if the definition is invalid or already known
+   */
+  public learnAbility(definition: AbilityDefinition): boolean {
+    if (validateAbilityDefinition(definition) !== null) {
+      return false;
+    }
+    if (this.store.getState().player.abilities.some((a) => a.definition.id === definition.id)) {
+      return false;
+    }
+    this.store.dispatch(learnAbility({ definition }));
+    return true;
+  }
+
+  /**
+   * Get availability status for every learned ability, in learn order
+   */
+  public getAbilities(): AbilityStatus[] {
+    const state = this.store.getState();
+    return state.player.abilities.map((a) => getAbilityStatus(a, state.game.turnCount));
+  }
+
+  /**
+   * Get availability status for a single learned ability
+   * @returns The status, or undefined if the ability is not known
+   */
+  public getAbility(abilityId: string): AbilityStatus | undefined {
+    return this.getAbilities().find((a) => a.definition.id === abilityId);
+  }
+
+  /**
+   * Predict the damage an ability would deal to a target (ignores range/cooldown)
+   * @returns Predicted damage, or undefined if the ability or target is unknown
+   */
+  public getAbilityDamage(abilityId: string, targetId: string): number | undefined {
+    const ability = this.getAbility(abilityId);
+    const target = this.getEntityById(targetId);
+    if (!ability || !target) {
+      return undefined;
+    }
+    const power = getAbilityPower(ability.definition, this.getPlayerAttack());
+    return calculateAbilityDamage(power, this.getEntityDefense(targetId));
+  }
+
+  /**
+   * Use an ability on a target enemy. Validates cooldown, target, and
+   * Manhattan range; line-of-sight rules are the caller's responsibility.
+   * A successful use applies damage, starts the cooldown, and consumes one turn
+   * in a single atomic update.
+   * @param abilityId The learned ability to use
+   * @param targetId The enemy to target
+   * @returns Success with damage details, or a failure reason (no state change)
+   */
+  public useAbility(abilityId: string, targetId: string): AbilityUseResult {
+    const state = this.store.getState();
+    if (state.player.health.current <= 0) {
+      return { success: false, reason: "player_dead" };
+    }
+    const ability = this.getAbility(abilityId);
+    if (!ability) {
+      return { success: false, reason: "unknown_ability" };
+    }
+    if (!ability.ready) {
+      return { success: false, reason: "on_cooldown" };
+    }
+    const target = this.getEntityById(targetId);
+    if (!target || target.health.current <= 0) {
+      return { success: false, reason: "invalid_target" };
+    }
+    if (manhattanDistance(state.player.position, target.position) > ability.definition.range) {
+      return { success: false, reason: "out_of_range" };
+    }
+
+    const damage = this.getAbilityDamage(abilityId, targetId) ?? 0;
+    const turn = state.game.turnCount;
+    this.store.dispatch(
+      abilityUsed({
+        abilityId,
+        abilityName: ability.definition.name,
+        attackerId: state.player.id,
+        attackerName: state.player.name,
+        targetId: target.id,
+        targetName: target.name,
+        targetMaxHp: target.health.max,
+        damage,
+        readyAtTurn: turn + 1 + ability.definition.cooldown,
+      })
+    );
+
+    const remaining = this.getEntityById(targetId);
+    return {
+      success: true,
+      damage,
+      targetDestroyed: remaining === undefined,
+      target: remaining ?? { ...target, health: { ...target.health, current: 0 } },
+    };
+  }
+
+  /**
+   * Spend a turn without moving or attacking (lets cooldowns tick down)
+   */
+  public waitTurn(): void {
+    this.store.dispatch(incrementTurn());
   }
 }

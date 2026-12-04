@@ -106,6 +106,17 @@
         "title": "Spend Stat Points",
         "category": "Dungeon Crawler",
         "icon": "$(sparkle)"
+      },
+      {
+        "command": "vscdc.useAbility",
+        "title": "Use Ability",
+        "category": "Dungeon Crawler",
+        "icon": "$(zap)"
+      },
+      {
+        "command": "vscdc.wait",
+        "title": "Wait a Turn",
+        "category": "Dungeon Crawler"
       }
     ],
     "keybindings": [
@@ -148,6 +159,16 @@
         "command": "vscdc.moveRight",
         "key": "right",
         "when": "vscdc.gameActive && editorTextFocus"
+      },
+      {
+        "command": "vscdc.useAbility",
+        "key": "q",
+        "when": "vscdc.gameActive && editorTextFocus"
+      },
+      {
+        "command": "vscdc.wait",
+        "key": "x",
+        "when": "vscdc.gameActive && editorTextFocus"
       }
     ],
     "viewsContainers": {
@@ -169,6 +190,11 @@
         {
           "id": "vscdc.equipmentView",
           "name": "Equipment",
+          "when": "vscdc.gameActive"
+        },
+        {
+          "id": "vscdc.abilitiesView",
+          "name": "Abilities",
           "when": "vscdc.gameActive"
         },
         {
@@ -229,6 +255,11 @@
           "command": "vscdc.dropItem",
           "when": "view == vscdc.inventoryView && viewItem =~ /^inventory(Equipment|Consumable)/",
           "group": "inline@2"
+        },
+        {
+          "command": "vscdc.useAbility",
+          "when": "view == vscdc.abilitiesView && viewItem == abilityReady",
+          "group": "inline@1"
         }
       ]
     }

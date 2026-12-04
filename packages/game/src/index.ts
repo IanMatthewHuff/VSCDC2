@@ -16,7 +16,10 @@ import {
   GameEventType,
   EntityDestroyedEvent,
   SeededRandom,
+  AbilityStatus,
+  AbilityFailureReason,
 } from "@vscdc/engine";
+import { createArcBolt, AbilityTarget, isTargetInReach, hasLineOfSight } from "./abilities";
 import { createTestLevel, createGeneratedLevel, isWalkable, Level } from "./level";
 import { initializeNPCDialogs, createSage, resetNPCIdCounter } from "./npcs";
 import { getDialogHandler } from "./dialog";
@@ -76,6 +79,18 @@ export type { EnvironmentEffect } from "./environments";
 // Re-export enemy types and utilities
 export { createGoblin, getEnemyXpReward, BASE_ENEMY_XP } from "./enemies";
 
+// Re-export ability content and targeting
+export {
+  ARC_BOLT_ID,
+  POWER_STRIKE_ID,
+  createArcBolt,
+  createPowerStrike,
+  hasLineOfSight,
+  isTargetInReach,
+} from "./abilities";
+export type { AbilityTarget } from "./abilities";
+export type { AbilityDefinition, AbilityStatus, AbilityFailureReason } from "@vscdc/engine";
+
 // Re-export item types and utilities
 export { 
   createHealingPotion,
@@ -131,6 +146,13 @@ export interface ActionResult {
 }
 
 /**
+ * Result of using an ability through the game session
+ */
+export type AbilityActionResult =
+  | { success: true; target: Enemy; damage: number; targetDestroyed: boolean }
+  | { success: false; reason: AbilityFailureReason };
+
+/**
  * Game session that combines the engine with a level
  */
 export interface GameSession {
@@ -158,6 +180,14 @@ export interface GameSession {
   removeConsumable: (slot: number) => void;
   /** Called after equipment changes to advance world state (triggers enemy turns) */
   onEquipmentChanged: () => void;
+  /** Get the player's learned abilities and their cooldown status */
+  getAbilities: () => AbilityStatus[];
+  /** Get enemies the ability can currently hit (in range and line of sight), nearest first */
+  getAbilityTargets: (abilityId: string) => AbilityTarget[];
+  /** Use an ability on an enemy; on success, enemies take their turns */
+  useAbility: (abilityId: string, targetId: string) => AbilityActionResult;
+  /** Spend a turn in place; enemies take their turns */
+  wait: () => void;
 }
 
 // ============================================
@@ -333,6 +363,59 @@ function buildGameSession(engine: GameEngine, level: Level): GameSession {
     processAllEnemyTurns(engine, level);
   }
 
+  function getAbilities(): AbilityStatus[] {
+    return engine.getAbilities();
+  }
+
+  function getAbilityTargets(abilityId: string): AbilityTarget[] {
+    const ability = engine.getAbility(abilityId);
+    if (!ability) {
+      return [];
+    }
+    const playerPos = engine.getPlayerPosition();
+    return engine
+      .getEntities()
+      .filter((enemy) => enemy.health.current > 0)
+      .filter((enemy) => isTargetInReach(level, playerPos, enemy.position, ability.definition.range))
+      .map((enemy) => ({
+        enemy,
+        distance: Math.abs(enemy.position.x - playerPos.x) + Math.abs(enemy.position.y - playerPos.y),
+        predictedDamage: engine.getAbilityDamage(abilityId, enemy.id) ?? 0,
+      }))
+      .sort((a, b) => a.distance - b.distance);
+  }
+
+  function useAbility(abilityId: string, targetId: string): AbilityActionResult {
+    const ability = engine.getAbility(abilityId);
+    const target = engine.getEntityById(targetId);
+    // Line of sight is a game rule, so check it before the engine resolves the cast
+    if (ability && target && !hasLineOfSight(level, engine.getPlayerPosition(), target.position)) {
+      return { success: false, reason: "no_line_of_sight" };
+    }
+
+    const result = engine.useAbility(abilityId, targetId);
+    if (!result.success) {
+      return result;
+    }
+
+    if (result.targetDestroyed) {
+      engine.grantExperience(getEnemyXpReward(result.target), `Defeated ${result.target.name}`);
+    }
+    processAllEnemyTurns(engine, level);
+
+    return {
+      success: true,
+      target: result.target,
+      damage: result.damage,
+      targetDestroyed: result.targetDestroyed,
+    };
+  }
+
+  function wait(): void {
+    engine.waitTurn();
+    processAllEnemyTurns(engine, level);
+  }
+
   return {
     engine,
     level,
@@ -347,6 +430,10 @@ function buildGameSession(engine: GameEngine, level: Level): GameSession {
     useConsumable,
     removeConsumable,
     onEquipmentChanged,
+    getAbilities,
+    getAbilityTargets,
+    useAbility,
+    wait,
   };
 }
 
@@ -423,6 +510,9 @@ export function createGame(options: CreateGameOptions = {}): GameSession {
   // Goblin gives 20 XP, player needs 100 XP to level up, so start with 80 XP
   engine.grantExperience(80, "Starting experience");
 
+  // Sample spell: Arc Bolt can hit the target dummy from the start position
+  engine.learnAbility(createArcBolt());
+
   return buildGameSession(engine, level);
 }
 
@@ -497,6 +587,8 @@ export function createDungeonCrawl(options: CreateDungeonCrawlOptions = {}): Gam
   const inventoryPotion2 = createHealingPotion();
   engine.addToInventory(inventoryPotion1);
   engine.addToInventory(inventoryPotion2);
+
+  engine.learnAbility(createArcBolt());
 
   return buildGameSession(engine, level);
 }
